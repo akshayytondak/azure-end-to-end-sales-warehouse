@@ -1,4 +1,5 @@
 -- Schemas: stg = raw text, etl = control and checks, dw = star schema, rpt = views for reports.
+SET NOCOUNT ON;
 IF SCHEMA_ID('stg') IS NULL EXEC('CREATE SCHEMA stg AUTHORIZATION dbo');
 IF SCHEMA_ID('etl') IS NULL EXEC('CREATE SCHEMA etl AUTHORIZATION dbo');
 IF SCHEMA_ID('dw')  IS NULL EXEC('CREATE SCHEMA dw AUTHORIZATION dbo');

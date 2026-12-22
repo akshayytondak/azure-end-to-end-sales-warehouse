@@ -16,6 +16,7 @@ BEGIN
     TRY_CONVERT(decimal(19, 4), tax) AS t_tax
   INTO #typed
   FROM stg.sales;
+  DELETE stg.sales; -- staging holds emails, so do not keep it, even when the file is refused
 
   -- 2. Give every bad row one reason.
   SELECT *, CASE
@@ -117,7 +118,6 @@ BEGIN
 
   INSERT etl.load_log (run_id, file_name, status, rows_in_file, rows_loaded, rows_already_loaded, rows_rejected)
   VALUES (@run_id, @file_name, 'loaded', @total, @loaded, @total - @rejected - @loaded, @rejected);
-  DELETE stg.sales; -- staging holds emails, so do not keep it
 
   COMMIT;
 END

@@ -29,7 +29,7 @@ check() { # label, expected "status loaded skipped rejected"
   GOT="$STATUS $(value "SELECT CONCAT(COALESCE(SUM(rows_loaded),0), ' ', COALESCE(SUM(rows_already_loaded),0), ' ', COALESCE(SUM(rows_rejected),0)) FROM etl.load_log WHERE run_id = '$RUN'")"
   if [ "$GOT" != "$2" ]; then RESULT="WRONG, expected $2"; BAD=1; fi
   # shellcheck disable=SC2086
-  printf '%-32s %-10s %7s %8s %9s  %s\n' "$1" $GOT "$RESULT"
+  printf '%-29s %-9s %6s %7s %8s  %s\n' "$1" $GOT "$RESULT"
 }
 compare() { # source files: rebuild the expected warehouse from them and compare every sale
   sql -h -1 -W -s '|' -Q "SET NOCOUNT ON;
@@ -42,16 +42,19 @@ compare() { # source files: rebuild the expected warehouse from them and compare
 
 for Y in 2019 2020 2021; do curl -fsSL "$SOURCE/$Y.csv" -o "$TMP/$Y.csv"; done
 
-printf '%-32s %-10s %7s %8s %9s  %s\n' case run loaded skipped rejected result
+printf '%-29s %-9s %6s %7s %8s  %s\n' case run loaded skipped rejected result
 run;                       check "1 load three yearly files" "Succeeded 32718 0 0"
 run;                       check "2 load the same files again" "Succeeded 0 32718 0"
 compare "$TMP/2019.csv" "$TMP/2020.csv" "$TMP/2021.csv"
 sql -h -1 -W -s ',' -Q "SET NOCOUNT ON; SELECT CONVERT(char(7), month_start, 23), category, orders, units, revenue
   FROM rpt.monthly_sales ORDER BY month_start, category" > monthly_sales.csv
+python3 scripts/make_chart.py monthly_sales.csv docs/monthly_revenue.svg
 
 run sales_2022_some_bad;   check "3 file with 4 bad rows of 100" "Succeeded 96 0 4"
 run sales_2022_mostly_bad; check "4 file with 6 bad rows of 10" "Failed 0 0 6"
 compare "$TMP/2019.csv" "$TMP/2020.csv" "$TMP/2021.csv" samples/sales_2022_some_bad.csv
+
+if [ "$(value "SELECT COUNT(*) FROM stg.sales")" != 0 ]; then echo "  emails left in staging: WRONG"; BAD=1; fi
 
 echo; echo "Rejected rows:"
 value "SELECT CONCAT('  ', file_name, ': ', reason, ' x', COUNT(*)) FROM etl.rejected_sales GROUP BY file_name, reason ORDER BY file_name DESC, reason"

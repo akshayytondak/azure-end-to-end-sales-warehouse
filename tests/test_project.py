@@ -42,7 +42,9 @@ class Project(unittest.TestCase):
         self.assertIn("allowSharedKeyAccess: false", self.bicep)
         self.assertNotIn("administratorLoginPassword", self.bicep)
         tables = (ROOT / "sql/01_tables.sql").read_text()
-        self.assertEqual(len(re.findall(r"\bemail nvarchar", tables)), 1)  # staging only, emptied after each load
+        self.assertEqual(len(re.findall(r"\bemail nvarchar", tables)), 1)  # staging only
+        # emptied before a file can be refused, so emails never stay behind
+        self.assertLess(self.load_sql.index("DELETE stg.sales"), self.load_sql.index("THROW 50001"))
 
     def test_price_change_starts_a_new_version(self):
         got = price_versions([sale("A", "2020-01-01", "10"), sale("B", "2020-02-01", "10"), sale("C", "2020-03-01", "12")])

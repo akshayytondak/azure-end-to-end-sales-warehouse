@@ -68,8 +68,8 @@ def main(warehouse, *paths):
     same = len(got) == len(want) and set(got) == want
     revenue = sum(r[8] * r[9] for r in got)
     changed = sum(len(v) > 1 for v in versions.values())
-    print(f"  warehouse {len(got)} sales, source {len(want)}, revenue {revenue}, {len(versions)} products, "
-          f"{changed} with a price change: {'every row matches' if same else 'WRONG'}")
+    print(f"  {len(got)} sales in the warehouse, {len(want)} expected, revenue {revenue:,.2f}")
+    print(f"  {len(versions)} products, {changed} with a price change: {'every row matches' if same else 'WRONG'}")
     if not same:
         print("  only in warehouse:", sorted(set(got) - want)[:2], "\n  only in source:", sorted(want - set(got))[:2])
     return 0 if same else 1

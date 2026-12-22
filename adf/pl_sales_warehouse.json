@@ -1,0 +1,298 @@
+{
+  "description": "For each file: keep the raw copy in bronze, load it into staging as text, then check it and load the star schema. Finally check the whole warehouse.",
+  "concurrency": 1,
+  "parameters": {
+    "files": {
+      "type": "Array",
+      "defaultValue": [
+        {
+          "name": "sales_2019",
+          "path": "akshayytondak/fabric-medallion-sample-data/main/2019.csv"
+        },
+        {
+          "name": "sales_2020",
+          "path": "akshayytondak/fabric-medallion-sample-data/main/2020.csv"
+        },
+        {
+          "name": "sales_2021",
+          "path": "akshayytondak/fabric-medallion-sample-data/main/2021.csv"
+        }
+      ]
+    },
+    "max_reject_pct": {
+      "type": "Int",
+      "defaultValue": 5
+    }
+  },
+  "activities": [
+    {
+      "name": "ForEachFile",
+      "type": "ForEach",
+      "typeProperties": {
+        "items": {
+          "value": "@pipeline().parameters.files",
+          "type": "Expression"
+        },
+        "isSequential": true,
+        "activities": [
+          {
+            "name": "CopyToBronze",
+            "type": "Copy",
+            "policy": {
+              "timeout": "0.00:15:00",
+              "retry": 2,
+              "retryIntervalInSeconds": 30
+            },
+            "typeProperties": {
+              "source": {
+                "type": "BinarySource",
+                "storeSettings": {
+                  "type": "HttpReadSettings",
+                  "requestMethod": "GET"
+                }
+              },
+              "sink": {
+                "type": "BinarySink",
+                "storeSettings": {
+                  "type": "AzureBlobFSWriteSettings"
+                }
+              }
+            },
+            "inputs": [
+              {
+                "referenceName": "ds_http_file",
+                "type": "DatasetReference",
+                "parameters": {
+                  "path": {
+                    "value": "@item().path",
+                    "type": "Expression"
+                  }
+                }
+              }
+            ],
+            "outputs": [
+              {
+                "referenceName": "ds_bronze_raw",
+                "type": "DatasetReference",
+                "parameters": {
+                  "folder": {
+                    "value": "@concat('sales/', item().name, '/ingest_date=', formatDateTime(pipeline().TriggerTime, 'yyyy-MM-dd'))",
+                    "type": "Expression"
+                  },
+                  "file": {
+                    "value": "@concat(item().name, '.csv')",
+                    "type": "Expression"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "CopyToStaging",
+            "type": "Copy",
+            "dependsOn": [
+              {
+                "activity": "CopyToBronze",
+                "dependencyConditions": [
+                  "Succeeded"
+                ]
+              }
+            ],
+            "policy": {
+              "timeout": "0.00:15:00",
+              "retry": 3,
+              "retryIntervalInSeconds": 60
+            },
+            "typeProperties": {
+              "source": {
+                "type": "DelimitedTextSource",
+                "storeSettings": {
+                  "type": "AzureBlobFSReadSettings",
+                  "recursive": false
+                },
+                "formatSettings": {
+                  "type": "DelimitedTextReadSettings"
+                }
+              },
+              "sink": {
+                "type": "AzureSqlSink",
+                "preCopyScript": "DELETE FROM stg.sales",
+                "writeBehavior": "insert"
+              },
+              "translator": {
+                "type": "TabularTranslator",
+                "mappings": [
+                  {
+                    "source": {
+                      "ordinal": 1
+                    },
+                    "sink": {
+                      "name": "order_number"
+                    }
+                  },
+                  {
+                    "source": {
+                      "ordinal": 2
+                    },
+                    "sink": {
+                      "name": "line_number"
+                    }
+                  },
+                  {
+                    "source": {
+                      "ordinal": 3
+                    },
+                    "sink": {
+                      "name": "order_date"
+                    }
+                  },
+                  {
+                    "source": {
+                      "ordinal": 4
+                    },
+                    "sink": {
+                      "name": "customer_name"
+                    }
+                  },
+                  {
+                    "source": {
+                      "ordinal": 5
+                    },
+                    "sink": {
+                      "name": "email"
+                    }
+                  },
+                  {
+                    "source": {
+                      "ordinal": 6
+                    },
+                    "sink": {
+                      "name": "item"
+                    }
+                  },
+                  {
+                    "source": {
+                      "ordinal": 7
+                    },
+                    "sink": {
+                      "name": "quantity"
+                    }
+                  },
+                  {
+                    "source": {
+                      "ordinal": 8
+                    },
+                    "sink": {
+                      "name": "unit_price"
+                    }
+                  },
+                  {
+                    "source": {
+                      "ordinal": 9
+                    },
+                    "sink": {
+                      "name": "tax"
+                    }
+                  }
+                ]
+              }
+            },
+            "inputs": [
+              {
+                "referenceName": "ds_bronze_csv",
+                "type": "DatasetReference",
+                "parameters": {
+                  "folder": {
+                    "value": "@concat('sales/', item().name, '/ingest_date=', formatDateTime(pipeline().TriggerTime, 'yyyy-MM-dd'))",
+                    "type": "Expression"
+                  },
+                  "file": {
+                    "value": "@concat(item().name, '.csv')",
+                    "type": "Expression"
+                  }
+                }
+              }
+            ],
+            "outputs": [
+              {
+                "referenceName": "ds_sql_staging",
+                "type": "DatasetReference"
+              }
+            ]
+          },
+          {
+            "name": "LoadStarSchema",
+            "type": "SqlServerStoredProcedure",
+            "dependsOn": [
+              {
+                "activity": "CopyToStaging",
+                "dependencyConditions": [
+                  "Succeeded"
+                ]
+              }
+            ],
+            "policy": {
+              "timeout": "0.00:15:00",
+              "retry": 0,
+              "retryIntervalInSeconds": 30
+            },
+            "linkedServiceName": {
+              "referenceName": "ls_sql",
+              "type": "LinkedServiceReference"
+            },
+            "typeProperties": {
+              "storedProcedureName": "etl.load_sales",
+              "storedProcedureParameters": {
+                "file_name": {
+                  "value": {
+                    "value": "@item().name",
+                    "type": "Expression"
+                  },
+                  "type": "String"
+                },
+                "run_id": {
+                  "value": {
+                    "value": "@pipeline().RunId",
+                    "type": "Expression"
+                  },
+                  "type": "String"
+                },
+                "max_reject_pct": {
+                  "value": {
+                    "value": "@pipeline().parameters.max_reject_pct",
+                    "type": "Expression"
+                  },
+                  "type": "Int32"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "CheckWarehouse",
+      "type": "SqlServerStoredProcedure",
+      "dependsOn": [
+        {
+          "activity": "ForEachFile",
+          "dependencyConditions": [
+            "Succeeded"
+          ]
+        }
+      ],
+      "policy": {
+        "timeout": "0.00:15:00",
+        "retry": 0,
+        "retryIntervalInSeconds": 30
+      },
+      "linkedServiceName": {
+        "referenceName": "ls_sql",
+        "type": "LinkedServiceReference"
+      },
+      "typeProperties": {
+        "storedProcedureName": "etl.check_warehouse"
+      }
+    }
+  ]
+}
